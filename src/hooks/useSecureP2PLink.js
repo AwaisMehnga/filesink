@@ -1,9 +1,63 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  decryptSignalingPayload,
+  encryptSignalingPayload,
+  generateRoomCode,
+  normalizeRoomCode,
+} from '../utils/crypto';
 
-const LOCAL_SIGNALING_BASE = 'http://localhost:3000';
-const CHUNK_SIZE = 16 * 1024;
-const BUFFER_LIMIT = CHUNK_SIZE * 64;
-const MAX_ICE_GATHER_WAIT_MS = 1200;
+const CHUNK_SIZE = 64 * 1024; // 64 KB chunks for fast Wi-Fi/hotspot throughput
+const BUFFER_LIMIT = 2 * 1024 * 1024; // 2 MB high-water mark
+const BUFFER_LOW_THRESHOLD = 512 * 1024; // 512 KB low-water mark
+const MAX_ICE_GATHER_WAIT_MS = 2500; // Allow both LAN host + STUN srflx candidates to gather
+const POLL_FAST_MS = 1500;
+const POLL_SLOW_MS = 3500;
+const ROOM_TTL_MS = 3 * 60 * 1000; // Matches Cloudflare KV 3-minute TTL
+const CONNECT_TIMEOUT_MS = 15000;
+const RECONNECT_GRACE_MS = 30000; // 30s grace window before purging stale session
+
+// Lightweight STUN servers resolve cross-device Wi-Fi/hotspot mDNS issues without relaying any file data
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+};
+
+const ROLE_STORAGE_PREFIX = 'filesink_role_';
+
+const saveRoomRole = (code, peerRole) => {
+  try {
+    sessionStorage.setItem(`${ROLE_STORAGE_PREFIX}${code}`, peerRole);
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+};
+
+export const getSavedRoomRole = (code) => {
+  try {
+    return sessionStorage.getItem(`${ROLE_STORAGE_PREFIX}${code}`) || '';
+  } catch {
+    return '';
+  }
+};
+
+const clearRoomRole = (code) => {
+  if (!code) return;
+  try {
+    sessionStorage.removeItem(`${ROLE_STORAGE_PREFIX}${code}`);
+  } catch {
+    // Ignore storage errors.
+  }
+};
+
+const syncUrlCode = (code) => {
+  const target = code ? `/share?code=${code}` : '/share';
+  if (`${window.location.pathname}${window.location.search}` !== target) {
+    window.history.replaceState({}, '', target);
+  }
+};
 
 const waitForIceGatheringComplete = (pc) =>
   new Promise((resolve) => {
@@ -31,14 +85,6 @@ const waitForIceGatheringComplete = (pc) =>
     pc.addEventListener('icegatheringstatechange', onChange);
   });
 
-const parseOfferToken = (offerToken) => {
-  const [sessionId, key] = (offerToken || '').split('.');
-  if (!sessionId || !key) {
-    throw new Error('Invalid offer token.');
-  }
-  return { sessionId, key };
-};
-
 const requestJson = async (url, options = {}, timeoutMs = 8000) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -56,7 +102,9 @@ const requestJson = async (url, options = {}, timeoutMs = 8000) => {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(data.error || `Request failed (${response.status})`);
+      const err = new Error(data.error || `Request failed (${response.status})`);
+      err.status = response.status;
+      throw err;
     }
 
     return data;
@@ -67,7 +115,7 @@ const requestJson = async (url, options = {}, timeoutMs = 8000) => {
 
 const waitForChannelCapacity = (channel) =>
   new Promise((resolve) => {
-    if (channel.bufferedAmount <= BUFFER_LIMIT) {
+    if (channel.bufferedAmount <= BUFFER_LIMIT || channel.readyState !== 'open') {
       resolve();
       return;
     }
@@ -77,75 +125,163 @@ const waitForChannelCapacity = (channel) =>
       resolve();
     };
 
-    channel.bufferedAmountLowThreshold = CHUNK_SIZE * 16;
+    channel.bufferedAmountLowThreshold = BUFFER_LOW_THRESHOLD;
     channel.addEventListener('bufferedamountlow', onLow);
   });
 
-const formatSize = (bytes) => {
-  if (bytes === 0) return '0 B';
+export const formatSize = (bytes) => {
+  if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
   const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** index;
   return `${value.toFixed(value >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
 };
 
-const isLocalhostHost = (hostname) => hostname === 'localhost' || hostname === '127.0.0.1';
+export const formatSpeed = (bytesPerSec) => {
+  if (!bytesPerSec || bytesPerSec <= 0) return '0 KB/s';
+  if (bytesPerSec >= 1024 * 1024) {
+    return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
+  }
+  return `${Math.max(1, Math.round(bytesPerSec / 1024))} KB/s`;
+};
+
+export const formatEta = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '< 1s';
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.ceil(seconds % 60);
+  return `${mins}m ${secs}s`;
+};
 
 export function useSecureP2PLink() {
   const [connectionStatus, setConnectionStatus] = useState('Idle');
-  const [connectionDetail, setConnectionDetail] = useState('Generate a LAN link and open it from another device on the same network.');
+  const [connectionDetail, setConnectionDetail] = useState(
+    'Create a room or enter a 6-character code from another device on the same Wi-Fi or hotspot.',
+  );
+  const [roomCode, setRoomCode] = useState('');
   const [shareUrl, setShareUrl] = useState('');
   const [role, setRole] = useState('host');
   const [error, setError] = useState('');
-  const [activeSignalingBase, setActiveSignalingBase] = useState('');
+
+  // File & text transfer state
   const [selectedFiles, setSelectedFiles] = useState([]);
+  const [sentFiles, setSentFiles] = useState([]);
   const [isSending, setIsSending] = useState(false);
   const [sendProgress, setSendProgress] = useState(0);
+  const [sendSpeedBps, setSendSpeedBps] = useState(0);
+  const [sendEtaSeconds, setSendEtaSeconds] = useState(0);
   const [currentSendName, setCurrentSendName] = useState('');
+
   const [receiveProgress, setReceiveProgress] = useState(0);
+  const [receiveSpeedBps, setReceiveSpeedBps] = useState(0);
+  const [receiveEtaSeconds, setReceiveEtaSeconds] = useState(0);
   const [currentReceiveName, setCurrentReceiveName] = useState('');
   const [receivedFiles, setReceivedFiles] = useState([]);
+  const [messages, setMessages] = useState([]);
 
   const peerRef = useRef(null);
   const channelRef = useRef(null);
-  const answerPollRef = useRef(null);
-  const autoJoinRef = useRef('');
+  const pollRef = useRef(null);
+  const candidatePollRef = useRef(null);
+  const candidateFlushRef = useRef(null);
+  const pendingLocalCandidatesRef = useRef([]);
+  const remoteCandidateCursorRef = useRef(0);
+  const candidateStatsRef = useRef({ host: 0, srflx: 0, relay: 0 });
+  const connectTimeoutRef = useRef(null);
+  const reconnectDeadlineRef = useRef(null);
   const incomingFileRef = useRef(null);
+  const cancelSendRef = useRef(false);
 
-  const getHostSignalingBase = useCallback(() => (
-    isLocalhostHost(window.location.hostname) ? LOCAL_SIGNALING_BASE : window.location.origin
-  ), []);
+  const activeRoomCodeRef = useRef('');
+  const roleRef = useRef('host');
+  const epochRef = useRef(0);
+  const intentionalCloseRef = useRef(false);
+  const wasConnectedRef = useRef(false);
+  const reconnectFnRef = useRef(null);
 
-  const getJoinSignalingBase = useCallback((sigHint) => (
-    sigHint || (isLocalhostHost(window.location.hostname) ? LOCAL_SIGNALING_BASE : window.location.origin)
-  ), []);
-
-  const cleanupPolling = useCallback(() => {
-    if (answerPollRef.current) {
-      clearInterval(answerPollRef.current);
-      answerPollRef.current = null;
+  const clearTimers = useCallback(() => {
+    if (pollRef.current) {
+      clearTimeout(pollRef.current);
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    if (candidatePollRef.current) {
+      clearInterval(candidatePollRef.current);
+      candidatePollRef.current = null;
+    }
+    if (candidateFlushRef.current) {
+      clearTimeout(candidateFlushRef.current);
+      candidateFlushRef.current = null;
+    }
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+    if (reconnectDeadlineRef.current) {
+      clearTimeout(reconnectDeadlineRef.current);
+      reconnectDeadlineRef.current = null;
     }
   }, []);
 
-  const cleanupConnection = useCallback(() => {
-    cleanupPolling();
+  const resetTransferProgress = useCallback(() => {
+    cancelSendRef.current = true;
     incomingFileRef.current = null;
+    setIsSending(false);
+    setCurrentSendName('');
+    setSendProgress(0);
+    setSendSpeedBps(0);
+    setSendEtaSeconds(0);
+    setCurrentReceiveName('');
+    setReceiveProgress(0);
+    setReceiveSpeedBps(0);
+    setReceiveEtaSeconds(0);
+  }, []);
 
-    if (channelRef.current) {
-      channelRef.current.onopen = null;
-      channelRef.current.onclose = null;
-      channelRef.current.onmessage = null;
-      channelRef.current.close();
-      channelRef.current = null;
+  const deleteRoomFromKv = useCallback((codeToDelete) => {
+    const code = codeToDelete || activeRoomCodeRef.current;
+    if (code) {
+      fetch(`/api/room/${code}`, { method: 'DELETE', keepalive: true }).catch(() => {});
     }
+  }, []);
 
-    if (peerRef.current) {
-      peerRef.current.onconnectionstatechange = null;
-      peerRef.current.ondatachannel = null;
-      peerRef.current.close();
-      peerRef.current = null;
-    }
-  }, [cleanupPolling]);
+  const cleanupPeerOnly = useCallback(
+    (notifyType = '') => {
+      clearTimers();
+      resetTransferProgress();
+
+      if (channelRef.current) {
+        if (notifyType && channelRef.current.readyState === 'open') {
+          try {
+            channelRef.current.send(JSON.stringify({ type: notifyType }));
+          } catch {
+            // Ignore send failure during teardown.
+          }
+        }
+        channelRef.current.onopen = null;
+        channelRef.current.onclose = null;
+        channelRef.current.onmessage = null;
+        channelRef.current.onerror = null;
+        try {
+          channelRef.current.close();
+        } catch {
+          // Ignore close error.
+        }
+        channelRef.current = null;
+      }
+
+      if (peerRef.current) {
+        peerRef.current.onconnectionstatechange = null;
+        peerRef.current.ondatachannel = null;
+        try {
+          peerRef.current.close();
+        } catch {
+          // Ignore close error.
+        }
+        peerRef.current = null;
+      }
+    },
+    [clearTimers, resetTransferProgress],
+  );
 
   const revokeReceivedFileUrls = useCallback(() => {
     setReceivedFiles((prev) => {
@@ -160,28 +296,62 @@ export function useSecureP2PLink() {
     });
   }, []);
 
+  const handleIntentionalRemoteDisconnect = useCallback(() => {
+    intentionalCloseRef.current = true;
+    cleanupPeerOnly('');
+    clearRoomRole(activeRoomCodeRef.current);
+    setConnectionStatus('Disconnected');
+    setConnectionDetail('The other device ended the session. Create a new room or join another code.');
+  }, [cleanupPeerOnly]);
+
   const setSecureChannelHandlers = useCallback(() => {
-    if (!channelRef.current) {
-      return;
-    }
+    if (!channelRef.current) return;
 
     channelRef.current.binaryType = 'arraybuffer';
 
     channelRef.current.onopen = () => {
-      cleanupPolling();
+      clearTimers();
+      intentionalCloseRef.current = false;
+      wasConnectedRef.current = true;
+      setError('');
       setConnectionStatus('Connected');
-      setConnectionDetail('Secure data channel open.');
+      setConnectionDetail('Direct encrypted LAN tunnel active.');
     };
 
     channelRef.current.onclose = () => {
-      setConnectionStatus('Closed');
-      setConnectionDetail('Channel closed.');
+      if (intentionalCloseRef.current || !wasConnectedRef.current) return;
+      reconnectFnRef.current?.();
     };
 
     channelRef.current.onmessage = async (event) => {
       if (typeof event.data === 'string') {
         try {
           const message = JSON.parse(event.data);
+
+          if (message?.type === 'peer-disconnect') {
+            handleIntentionalRemoteDisconnect();
+            return;
+          }
+
+          if (message?.type === 'peer-reloading') {
+            if (!intentionalCloseRef.current) {
+              reconnectFnRef.current?.();
+            }
+            return;
+          }
+
+          if (message?.type === 'text-message') {
+            setMessages((prev) => [
+              {
+                id: message.id || `${Date.now()}`,
+                text: message.text,
+                timestamp: message.timestamp || Date.now(),
+                direction: 'received',
+              },
+              ...prev,
+            ]);
+            return;
+          }
 
           if (message?.type === 'file-meta') {
             incomingFileRef.current = {
@@ -191,9 +361,23 @@ export function useSecureP2PLink() {
               mime: message.mime || 'application/octet-stream',
               chunks: [],
               received: 0,
+              startedAt: performance.now(),
             };
             setCurrentReceiveName(message.name);
             setReceiveProgress(0);
+            setReceiveSpeedBps(0);
+            setReceiveEtaSeconds(0);
+            return;
+          }
+
+          if (message?.type === 'file-cancel') {
+            if (incomingFileRef.current?.transferId === message.transferId) {
+              incomingFileRef.current = null;
+              setCurrentReceiveName('');
+              setReceiveProgress(0);
+              setReceiveSpeedBps(0);
+              setReceiveEtaSeconds(0);
+            }
             return;
           }
 
@@ -203,131 +387,348 @@ export function useSecureP2PLink() {
             const url = URL.createObjectURL(blob);
 
             setReceivedFiles((prev) => [
-              ...prev,
               {
                 id: transfer.transferId,
                 name: transfer.name,
                 size: transfer.size,
+                mime: transfer.mime,
                 url,
+                receivedAt: Date.now(),
               },
+              ...prev,
             ]);
 
             incomingFileRef.current = null;
             setCurrentReceiveName('');
             setReceiveProgress(0);
+            setReceiveSpeedBps(0);
+            setReceiveEtaSeconds(0);
           }
         } catch {
-          // Ignore non-control messages.
+          // Ignore malformed control frames.
         }
-
         return;
       }
 
-      if (!incomingFileRef.current) {
-        return;
-      }
+      if (!incomingFileRef.current) return;
 
       let bytes = event.data;
       if (event.data instanceof Blob) {
         bytes = await event.data.arrayBuffer();
       }
+      if (!(bytes instanceof ArrayBuffer)) return;
 
-      if (!(bytes instanceof ArrayBuffer)) {
-        return;
-      }
+      const transfer = incomingFileRef.current;
+      transfer.chunks.push(bytes);
+      transfer.received += bytes.byteLength;
 
-      incomingFileRef.current.chunks.push(bytes);
-      incomingFileRef.current.received += bytes.byteLength;
-      setReceiveProgress(Math.floor((incomingFileRef.current.received / incomingFileRef.current.size) * 100));
+      const elapsedSec = Math.max((performance.now() - transfer.startedAt) / 1000, 0.05);
+      const speed = transfer.received / elapsedSec;
+      const remaining = Math.max(transfer.size - transfer.received, 0);
+
+      setReceiveProgress(
+        transfer.size > 0 ? Math.min(100, Math.floor((transfer.received / transfer.size) * 100)) : 100,
+      );
+      setReceiveSpeedBps(speed);
+      setReceiveEtaSeconds(speed > 0 ? remaining / speed : 0);
     };
-  }, [cleanupPolling]);
+  }, [clearTimers, handleIntentionalRemoteDisconnect]);
 
-  const setupPeer = useCallback((peerRole) => {
-    const pc = new RTCPeerConnection();
+  const flushLocalCandidates = useCallback(async () => {
+    const code = activeRoomCodeRef.current;
+    const epoch = epochRef.current;
+    const batch = pendingLocalCandidatesRef.current.splice(0);
+    if (!code || !epoch || !batch.length) return;
 
-    pc.onconnectionstatechange = () => {
-      const state = pc.connectionState;
-
-      if (state === 'connected') {
-        cleanupPolling();
-        setConnectionStatus('Connected');
-        setConnectionDetail('Direct LAN connection established.');
-      } else if (state === 'connecting') {
-        setConnectionStatus('Connecting');
-        setConnectionDetail('Connecting to peer on the same network...');
-      } else if (state === 'failed') {
-        cleanupPolling();
-        setConnectionStatus('Failed');
-        setConnectionDetail('Connection failed. Make sure both devices are on the same network.');
-      } else if (state === 'disconnected' || state === 'closed') {
-        setConnectionStatus('Closed');
-        setConnectionDetail('Peer disconnected.');
-      }
-    };
-
-    if (peerRole === 'peer') {
-      pc.ondatachannel = (event) => {
-        channelRef.current = event.channel;
-        setSecureChannelHandlers();
-      };
+    try {
+      const encrypted = await Promise.all(
+        batch.map((c) => encryptSignalingPayload(code, c)),
+      );
+      await fetch(`/api/room/${code}/candidates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: roleRef.current,
+          epoch,
+          candidates: encrypted,
+        }),
+      });
+    } catch {
+      // Ignore transient candidate flush errors.
     }
-
-    peerRef.current = pc;
-    return pc;
-  }, [cleanupPolling, setSecureChannelHandlers]);
-
-  const buildShareUrl = useCallback((offerToken, signalingBase, localIP) => {
-    const params = new URLSearchParams({ offer: offerToken });
-    if (signalingBase === LOCAL_SIGNALING_BASE && localIP) {
-      params.set('sig', `http://${localIP}:3000`);
-    }
-    return `${window.location.origin}/?${params.toString()}`;
   }, []);
 
-  const beginHostAnswerPolling = useCallback((signalingBase, sessionId, key) => {
-    const pollAnswer = async () => {
-      if (!peerRef.current) {
+  const startCandidatePolling = useCallback((code, expectedEpoch, remoteRole) => {
+    if (candidatePollRef.current) clearInterval(candidatePollRef.current);
+    remoteCandidateCursorRef.current = 0;
+
+    const pollCandidates = async () => {
+      const pc = peerRef.current;
+      if (!pc || pc.connectionState === 'connected' || pc.connectionState === 'closed') {
+        if (candidatePollRef.current) {
+          clearInterval(candidatePollRef.current);
+          candidatePollRef.current = null;
+        }
         return;
       }
 
       try {
-        const response = await fetch(`${signalingBase}/api/session/${sessionId}/answer?key=${encodeURIComponent(key)}`);
-        if (response.status === 202) {
-          return;
-        }
-
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.error || 'Unable to fetch answer');
-        }
-
-        if (data.answer && peerRef.current.signalingState !== 'closed') {
-          clearInterval(answerPollRef.current);
-          answerPollRef.current = null;
-          await peerRef.current.setRemoteDescription(data.answer);
-          setConnectionStatus('Peer Joined');
-          setConnectionDetail('Peer connected. Finishing secure channel setup.');
+        const res = await fetch(
+          `/api/room/${code}/candidates?from=${remoteRole}&epoch=${expectedEpoch}&since=${remoteCandidateCursorRef.current}`,
+          { cache: 'no-store' },
+        );
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const list = Array.isArray(data.candidates) ? data.candidates : [];
+        if (list.length) {
+          remoteCandidateCursorRef.current = data.total || remoteCandidateCursorRef.current + list.length;
+          for (const enc of list) {
+            try {
+              const cand = await decryptSignalingPayload(code, enc);
+              if (cand && pc.remoteDescription) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand));
+              }
+            } catch {
+              // Ignore invalid or duplicate remote candidate.
+            }
+          }
         }
       } catch {
-        // Ignore transient polling errors.
+        // Ignore transient candidate polling errors.
       }
     };
 
-    pollAnswer();
-    answerPollRef.current = setInterval(pollAnswer, 500);
+    pollCandidates();
+    candidatePollRef.current = setInterval(pollCandidates, 1000);
   }, []);
 
-  const createConnectionUrl = useCallback(async () => {
+  const setupPeer = useCallback(
+    (peerRole) => {
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      pendingLocalCandidatesRef.current = [];
+      candidateStatsRef.current = { host: 0, srflx: 0, relay: 0 };
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        const candStr = event.candidate.candidate || '';
+        if (candStr.includes(' typ host')) candidateStatsRef.current.host += 1;
+        else if (candStr.includes(' typ srflx')) candidateStatsRef.current.srflx += 1;
+        else if (candStr.includes(' typ relay')) candidateStatsRef.current.relay += 1;
+
+        pendingLocalCandidatesRef.current.push(event.candidate.toJSON());
+        if (!candidateFlushRef.current) {
+          candidateFlushRef.current = setTimeout(() => {
+            candidateFlushRef.current = null;
+            flushLocalCandidates();
+          }, 300);
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          clearTimers();
+          wasConnectedRef.current = true;
+          setError('');
+          setConnectionStatus('Connected');
+          setConnectionDetail('Direct encrypted LAN tunnel active.');
+        } else if (state === 'connecting') {
+          setConnectionStatus('Connecting');
+          setConnectionDetail('Establishing direct Wi-Fi / hotspot link...');
+        } else if (state === 'failed') {
+          if (!intentionalCloseRef.current && wasConnectedRef.current && activeRoomCodeRef.current) {
+            reconnectFnRef.current?.();
+          } else {
+            clearTimers();
+            const stats = candidateStatsRef.current;
+            setConnectionStatus('Failed');
+            setConnectionDetail(
+              `Direct P2P blocked on this Wi-Fi (ICE: ${stats.host} host, ${stats.srflx} srflx). Your router likely has AP/Client Isolation enabled or blocks NAT hairpinning. Try a mobile hotspot.`,
+            );
+            setError(
+              `Direct P2P connection failed (${stats.host} host, ${stats.srflx} srflx). Router may have AP Isolation enabled—try a mobile hotspot.`,
+            );
+          }
+        } else if (state === 'disconnected' || state === 'closed') {
+          if (!intentionalCloseRef.current && wasConnectedRef.current && activeRoomCodeRef.current) {
+            reconnectFnRef.current?.();
+          }
+        }
+      };
+
+      if (peerRole === 'guest') {
+        pc.ondatachannel = (event) => {
+          channelRef.current = event.channel;
+          setSecureChannelHandlers();
+        };
+      }
+
+      peerRef.current = pc;
+      return pc;
+    },
+    [clearTimers, setSecureChannelHandlers],
+  );
+
+  const startConnectTimeout = useCallback(() => {
+    if (connectTimeoutRef.current) clearTimeout(connectTimeoutRef.current);
+    connectTimeoutRef.current = setTimeout(() => {
+      if (channelRef.current?.readyState !== 'open') {
+        setConnectionStatus('Failed');
+        setConnectionDetail(
+          'Connection timed out. Make sure both devices are on the same Wi-Fi or mobile hotspot without AP isolation.',
+        );
+        setError('Direct LAN connection timed out.');
+      }
+    }, CONNECT_TIMEOUT_MS);
+  }, []);
+
+  const beginHostAnswerPolling = useCallback(
+    (code, expectedEpoch, withGraceDeadline = false) => {
+      clearTimers();
+
+      const startedAt = Date.now();
+      const maxDurationMs = withGraceDeadline ? RECONNECT_GRACE_MS : ROOM_TTL_MS;
+
+      const scheduleNext = () => {
+        const elapsed = Date.now() - startedAt;
+        if (elapsed >= maxDurationMs) {
+          intentionalCloseRef.current = true;
+          deleteRoomFromKv(code);
+          clearRoomRole(code);
+          cleanupPeerOnly('');
+          setConnectionStatus(withGraceDeadline ? 'Disconnected' : 'Expired');
+          setConnectionDetail(
+            withGraceDeadline
+              ? 'Connection lost for too long. Old session removed.'
+              : 'Room expired after 3 minutes. Create a new room to share.',
+          );
+          return;
+        }
+
+        const delay = elapsed < 25000 ? POLL_FAST_MS : POLL_SLOW_MS;
+        pollRef.current = setTimeout(pollAnswer, delay);
+      };
+
+      const pollAnswer = async () => {
+        if (!peerRef.current || activeRoomCodeRef.current !== code) return;
+
+        // Pause polling while browser tab is hidden to avoid background spam
+        if (document.hidden) {
+          scheduleNext();
+          return;
+        }
+
+        try {
+          const response = await fetch(`/api/room/${code}/answer?epoch=${expectedEpoch}`, {
+            cache: 'no-store',
+          });
+          if (response.status === 202) {
+            scheduleNext();
+            return;
+          }
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (response.status === 404) {
+              clearTimers();
+              setConnectionStatus('Expired');
+              setConnectionDetail('Room expired. Generate a fresh room code.');
+              return;
+            }
+            scheduleNext();
+            return;
+          }
+
+          if (data.encryptedAnswer && peerRef.current.signalingState !== 'closed') {
+            clearTimers();
+            const answer = await decryptSignalingPayload(code, data.encryptedAnswer);
+            await peerRef.current.setRemoteDescription(answer);
+            setConnectionStatus('Connecting');
+            setConnectionDetail('Peer joined! Completing direct LAN handshake...');
+            flushLocalCandidates();
+            startCandidatePolling(code, expectedEpoch, 'guest');
+            startConnectTimeout();
+            return;
+          }
+        } catch {
+          // Ignore transient polling errors.
+        }
+
+        scheduleNext();
+      };
+
+      pollRef.current = setTimeout(pollAnswer, POLL_FAST_MS);
+    },
+    [cleanupPeerOnly, clearTimers, deleteRoomFromKv, flushLocalCandidates, startCandidatePolling, startConnectTimeout],
+  );
+
+  // Publish a fresh offer for an existing room code (used on host reload or guest reload)
+  const publishHostOffer = useCallback(
+    async (code, isReconnect = false) => {
+      try {
+        intentionalCloseRef.current = false;
+        cleanupPeerOnly('');
+        setError('');
+        setRole('host');
+        roleRef.current = 'host';
+        activeRoomCodeRef.current = code;
+        saveRoomRole(code, 'host');
+        syncUrlCode(code);
+        setRoomCode(code);
+        setShareUrl(`${window.location.origin}/share?code=${code}`);
+        setConnectionStatus(isReconnect ? 'Reconnecting' : 'Awaiting Peer');
+        setConnectionDetail(
+          isReconnect
+            ? 'Peer reloaded or dropped. Waiting to reconnect on the same room...'
+            : 'Scan the QR code or enter this code on another device on the same Wi-Fi or hotspot.',
+        );
+
+        const pc = setupPeer('host');
+        const channel = pc.createDataChannel('filesink-data', { ordered: true });
+        channelRef.current = channel;
+        setSecureChannelHandlers();
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await waitForIceGatheringComplete(pc);
+
+        const encryptedOffer = await encryptSignalingPayload(code, pc.localDescription);
+        const res = await requestJson(`/api/room/${code}/offer`, {
+          method: 'PUT',
+          body: JSON.stringify({ encryptedOffer }),
+        });
+
+        epochRef.current = res.epoch || 1;
+        beginHostAnswerPolling(code, epochRef.current, isReconnect);
+      } catch (err) {
+        setError(err.message || 'Failed to publish room offer.');
+        setConnectionStatus('Idle');
+      }
+    },
+    [beginHostAnswerPolling, cleanupPeerOnly, setSecureChannelHandlers, setupPeer],
+  );
+
+  const createRoom = useCallback(async () => {
     try {
+      const oldCode = activeRoomCodeRef.current;
+      if (oldCode && roleRef.current === 'host') {
+        deleteRoomFromKv(oldCode);
+        clearRoomRole(oldCode);
+      }
+
+      intentionalCloseRef.current = false;
+      wasConnectedRef.current = false;
+      cleanupPeerOnly('');
       setError('');
       setRole('host');
+      roleRef.current = 'host';
+      setRoomCode('');
       setShareUrl('');
-      cleanupConnection();
-      setConnectionStatus('Creating Offer');
-      setConnectionDetail('Preparing local network connection...');
+      setConnectionStatus('Creating Room');
+      setConnectionDetail('Preparing encrypted local room...');
 
       const pc = setupPeer('host');
-      const channel = pc.createDataChannel('secure-link', { ordered: true });
+      const channel = pc.createDataChannel('filesink-data', { ordered: true });
       channelRef.current = channel;
       setSecureChannelHandlers();
 
@@ -335,209 +736,400 @@ export function useSecureP2PLink() {
       await pc.setLocalDescription(offer);
       await waitForIceGatheringComplete(pc);
 
-      const signalingBase = getHostSignalingBase();
-      const createdSession = await requestJson(
-        `${signalingBase}/api/session`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ offer: pc.localDescription }),
-        },
-        5000,
-      );
+      let createdCode = '';
+      let createdEpoch = 1;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const candidateCode = generateRoomCode();
+        const encryptedOffer = await encryptSignalingPayload(candidateCode, pc.localDescription);
 
-      const { sessionId, key } = parseOfferToken(createdSession.offerToken);
-      setActiveSignalingBase(signalingBase);
-      setShareUrl(buildShareUrl(createdSession.offerToken, signalingBase, createdSession.localIP || ''));
-      setConnectionStatus('Awaiting Peer');
-      setConnectionDetail('Share this link with a device on the same network.');
-
-      beginHostAnswerPolling(signalingBase, sessionId, key);
-    } catch (err) {
-      setError(err.message || 'Failed to generate URL');
-      setConnectionStatus('Idle');
-      setConnectionDetail('Unable to start a transfer session. Try again.');
-    }
-  }, [beginHostAnswerPolling, buildShareUrl, cleanupConnection, getHostSignalingBase, setSecureChannelHandlers, setupPeer]);
-
-  const joinFromOfferToken = useCallback(
-    async (offerToken, sigHint) => {
-      try {
-        setError('');
-        setRole('peer');
-        cleanupConnection();
-        setConnectionStatus('Joining');
-        setConnectionDetail('Loading offer from local signaling server...');
-
-        const { sessionId, key } = parseOfferToken(offerToken);
-        const signalingBase = getJoinSignalingBase(sigHint);
-        const sessionData = await requestJson(
-          `${signalingBase}/api/session/${sessionId}?key=${encodeURIComponent(key)}`,
-          {},
-          5000,
-        );
-
-        setActiveSignalingBase(signalingBase);
-
-        const pc = setupPeer('peer');
-        await pc.setRemoteDescription(sessionData.offer);
-
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await waitForIceGatheringComplete(pc);
-
-        await requestJson(
-          `${signalingBase}/api/session/${sessionId}/answer?key=${encodeURIComponent(key)}`,
-          {
+        try {
+          const res = await requestJson('/api/room', {
             method: 'POST',
-            body: JSON.stringify({ answer: pc.localDescription }),
-          },
-          5000,
-        );
-
-        setConnectionStatus('Answer Sent');
-        setConnectionDetail('Waiting for the host to finish the LAN connection.');
-      } catch (err) {
-        setError(err.message || 'Failed to join connection');
-        setConnectionStatus('Idle');
-        setConnectionDetail('Open a valid transfer link and try again.');
-      }
-    },
-    [cleanupConnection, getJoinSignalingBase, setupPeer],
-  );
-
-  const sendSelectedFiles = useCallback(async () => {
-    if (!channelRef.current || channelRef.current.readyState !== 'open') {
-      setError('Channel is not open.');
-      return;
-    }
-
-    if (!selectedFiles.length) {
-      return;
-    }
-
-    setError('');
-    setIsSending(true);
-
-    try {
-      for (const file of selectedFiles) {
-        const transferId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
-        const total = file.size;
-        let sent = 0;
-
-        setCurrentSendName(file.name);
-        setSendProgress(0);
-
-        channelRef.current.send(
-          JSON.stringify({
-            type: 'file-meta',
-            transferId,
-            name: file.name,
-            size: file.size,
-            mime: file.type || 'application/octet-stream',
-          }),
-        );
-
-        while (sent < total) {
-          const chunk = file.slice(sent, sent + CHUNK_SIZE);
-          const bytes = await chunk.arrayBuffer();
-          channelRef.current.send(bytes);
-
-          sent += bytes.byteLength;
-          setSendProgress(Math.floor((sent / total) * 100));
-
-          if (channelRef.current.bufferedAmount > BUFFER_LIMIT) {
-            await waitForChannelCapacity(channelRef.current);
+            body: JSON.stringify({ code: candidateCode, encryptedOffer }),
+          });
+          createdCode = candidateCode;
+          createdEpoch = res.epoch || 1;
+          break;
+        } catch (err) {
+          if (err.status !== 409 || attempt === 2) {
+            throw err;
           }
         }
-
-        channelRef.current.send(JSON.stringify({ type: 'file-end', transferId }));
       }
 
-      setSelectedFiles([]);
-      setCurrentSendName('');
-      setSendProgress(0);
-    } catch (err) {
-      setError(err.message || 'File send failed.');
-    } finally {
-      setIsSending(false);
-    }
-  }, [selectedFiles]);
+      activeRoomCodeRef.current = createdCode;
+      epochRef.current = createdEpoch;
+      saveRoomRole(createdCode, 'host');
+      syncUrlCode(createdCode);
+      setRoomCode(createdCode);
+      setShareUrl(`${window.location.origin}/share?code=${createdCode}`);
+      setConnectionStatus('Awaiting Peer');
+      setConnectionDetail(
+        'Scan the QR code or enter this code on another device on the same Wi-Fi or hotspot.',
+      );
 
-  const selectFiles = useCallback((files) => {
-    setSelectedFiles(Array.from(files || []));
+      beginHostAnswerPolling(createdCode, createdEpoch, false);
+    } catch (err) {
+      setError(err.message || 'Failed to create room.');
+      setConnectionStatus('Idle');
+      setConnectionDetail('Unable to create room. Check your connection and try again.');
+    }
+  }, [beginHostAnswerPolling, cleanupPeerOnly, deleteRoomFromKv, setSecureChannelHandlers, setupPeer]);
+
+  const answerOfferForRoom = useCallback(
+    async (code, roomData) => {
+      const offer = await decryptSignalingPayload(code, roomData.encryptedOffer);
+      const pc = setupPeer('guest');
+      await pc.setRemoteDescription(offer);
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitForIceGatheringComplete(pc);
+
+      const encryptedAnswer = await encryptSignalingPayload(code, pc.localDescription);
+      await requestJson(`/api/room/${code}/answer`, {
+        method: 'POST',
+        body: JSON.stringify({ encryptedAnswer, epoch: roomData.epoch }),
+      });
+
+      epochRef.current = roomData.epoch;
+      setConnectionStatus('Connecting');
+      setConnectionDetail('Handshake sent. Opening direct Wi-Fi / hotspot tunnel...');
+      flushLocalCandidates();
+      startCandidatePolling(code, roomData.epoch, 'host');
+      startConnectTimeout();
+    },
+    [flushLocalCandidates, setupPeer, startCandidatePolling, startConnectTimeout],
+  );
+
+  const joinRoom = useCallback(
+    async (rawCode, afterEpoch = 0) => {
+      const code = normalizeRoomCode(rawCode);
+      if (code.length !== 6) {
+        setError('Please enter a valid 6-character room code.');
+        return;
+      }
+
+      try {
+        if (activeRoomCodeRef.current && activeRoomCodeRef.current !== code && roleRef.current === 'host') {
+          deleteRoomFromKv(activeRoomCodeRef.current);
+          clearRoomRole(activeRoomCodeRef.current);
+        }
+
+        intentionalCloseRef.current = false;
+        cleanupPeerOnly('');
+        setError('');
+        setRole('guest');
+        roleRef.current = 'guest';
+        activeRoomCodeRef.current = code;
+        saveRoomRole(code, 'guest');
+        syncUrlCode(code);
+        setRoomCode(code);
+        setShareUrl(`${window.location.origin}/share?code=${code}`);
+        setConnectionStatus(afterEpoch > 0 ? 'Reconnecting' : 'Joining');
+        setConnectionDetail(
+          afterEpoch > 0
+            ? 'Host reloaded or dropped. Waiting for fresh handshake...'
+            : `Connecting to room ${code.slice(0, 3)}-${code.slice(3)}...`,
+        );
+
+        const query = afterEpoch > 0 ? `?afterEpoch=${afterEpoch}` : '';
+        const response = await fetch(`/api/room/${code}${query}`, { cache: 'no-store' });
+
+        if (response.status === 202) {
+          // Host hasn't published the new epoch yet — poll cleanly up to RECONNECT_GRACE_MS
+          if (pollRef.current) clearInterval(pollRef.current);
+          pollRef.current = setInterval(async () => {
+            if (activeRoomCodeRef.current !== code) return;
+            try {
+              const r = await fetch(`/api/room/${code}?afterEpoch=${afterEpoch}`, {
+                cache: 'no-store',
+              });
+              if (r.status === 202) return;
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok) {
+                clearTimers();
+                setConnectionStatus('Disconnected');
+                setConnectionDetail(d.error || 'Room ended or expired.');
+                return;
+              }
+              clearInterval(pollRef.current);
+              pollRef.current = null;
+              await answerOfferForRoom(code, d);
+            } catch {
+              // Retry on next poll tick.
+            }
+          }, POLL_FAST_MS);
+
+          if (reconnectDeadlineRef.current) clearTimeout(reconnectDeadlineRef.current);
+          reconnectDeadlineRef.current = setTimeout(() => {
+            if (channelRef.current?.readyState !== 'open') {
+              intentionalCloseRef.current = true;
+              deleteRoomFromKv(code);
+              clearRoomRole(code);
+              cleanupPeerOnly('');
+              setConnectionStatus('Disconnected');
+              setConnectionDetail('Host did not return in time. Old session removed.');
+            }
+          }, RECONNECT_GRACE_MS);
+          return;
+        }
+
+        const roomData = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(roomData.error || 'Room not found or expired on this network.');
+        }
+
+        await answerOfferForRoom(code, roomData);
+      } catch (err) {
+        setError(err.message || 'Failed to join room.');
+        setConnectionStatus('Idle');
+        setConnectionDetail('Double-check the room code or ask the host to generate a fresh room.');
+      }
+    },
+    [answerOfferForRoom, cleanupPeerOnly, clearTimers, deleteRoomFromKv],
+  );
+
+  // Wire automatic reconnection handler whenever peer/channel drops unexpectedly
+  useEffect(() => {
+    reconnectFnRef.current = () => {
+      const code = activeRoomCodeRef.current;
+      if (!code || intentionalCloseRef.current) return;
+
+      if (roleRef.current === 'host') {
+        publishHostOffer(code, true);
+      } else {
+        joinRoom(code, epochRef.current);
+      }
+    };
+  }, [joinRoom, publishHostOffer]);
+
+  const resumeHostRoom = useCallback(
+    (code) => publishHostOffer(normalizeRoomCode(code), false),
+    [publishHostOffer],
+  );
+
+  const cancelSend = useCallback(() => {
+    cancelSendRef.current = true;
+  }, []);
+
+  const sendFiles = useCallback(
+    async (filesToSend) => {
+      const batch = filesToSend || selectedFiles;
+      if (!channelRef.current || channelRef.current.readyState !== 'open') {
+        setError('Not connected to a peer.');
+        return;
+      }
+      if (!batch.length) return;
+
+      setError('');
+      setIsSending(true);
+      cancelSendRef.current = false;
+
+      try {
+        for (const file of batch) {
+          if (cancelSendRef.current || channelRef.current?.readyState !== 'open') {
+            break;
+          }
+
+          const transferId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+          const total = file.size;
+          const startedAt = performance.now();
+          let sent = 0;
+
+          setCurrentSendName(file.name);
+          setSendProgress(0);
+          setSendSpeedBps(0);
+          setSendEtaSeconds(0);
+
+          channelRef.current.send(
+            JSON.stringify({
+              type: 'file-meta',
+              transferId,
+              name: file.name,
+              size: file.size,
+              mime: file.type || 'application/octet-stream',
+            }),
+          );
+
+          let wasCancelled = false;
+          while (sent < total) {
+            if (cancelSendRef.current || channelRef.current?.readyState !== 'open') {
+              wasCancelled = true;
+              if (channelRef.current?.readyState === 'open') {
+                channelRef.current.send(JSON.stringify({ type: 'file-cancel', transferId }));
+              }
+              break;
+            }
+
+            const chunk = file.slice(sent, sent + CHUNK_SIZE);
+            const bytes = await chunk.arrayBuffer();
+            channelRef.current.send(bytes);
+
+            sent += bytes.byteLength;
+            const elapsedSec = Math.max((performance.now() - startedAt) / 1000, 0.05);
+            const speed = sent / elapsedSec;
+            const remaining = Math.max(total - sent, 0);
+
+            setSendProgress(total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 100);
+            setSendSpeedBps(speed);
+            setSendEtaSeconds(speed > 0 ? remaining / speed : 0);
+
+            if (channelRef.current.bufferedAmount > BUFFER_LIMIT) {
+              await waitForChannelCapacity(channelRef.current);
+            }
+          }
+
+          if (wasCancelled) {
+            setSentFiles((prev) => [
+              { id: transferId, name: file.name, size: file.size, status: 'cancelled', sentAt: Date.now() },
+              ...prev,
+            ]);
+            break;
+          }
+
+          channelRef.current.send(JSON.stringify({ type: 'file-end', transferId }));
+          setSentFiles((prev) => [
+            { id: transferId, name: file.name, size: file.size, status: 'sent', sentAt: Date.now() },
+            ...prev,
+          ]);
+        }
+
+        if (!filesToSend) {
+          setSelectedFiles([]);
+        }
+        setCurrentSendName('');
+        setSendProgress(0);
+        setSendSpeedBps(0);
+        setSendEtaSeconds(0);
+      } catch (err) {
+        setError(err.message || 'File transfer failed.');
+      } finally {
+        setIsSending(false);
+        cancelSendRef.current = false;
+      }
+    },
+    [selectedFiles],
+  );
+
+  const sendTextMessage = useCallback((rawText) => {
+    const text = String(rawText || '').trim();
+    if (!text) return false;
+    if (!channelRef.current || channelRef.current.readyState !== 'open') {
+      setError('Not connected to a peer.');
+      return false;
+    }
+
+    const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    const timestamp = Date.now();
+
+    channelRef.current.send(
+      JSON.stringify({
+        type: 'text-message',
+        id,
+        text,
+        timestamp,
+      }),
+    );
+
+    setMessages((prev) => [{ id, text, timestamp, direction: 'sent' }, ...prev]);
+    return true;
+  }, []);
+
+  const addSelectedFiles = useCallback((fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    setSelectedFiles((prev) => [...prev, ...incoming]);
+  }, []);
+
+  const removeSelectedFile = useCallback((index) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
   const clearAllFiles = useCallback(() => {
     setSelectedFiles([]);
-    setCurrentSendName('');
-    setSendProgress(0);
-    setCurrentReceiveName('');
-    setReceiveProgress(0);
-    incomingFileRef.current = null;
+    setSentFiles([]);
+    setMessages([]);
+    resetTransferProgress();
     revokeReceivedFileUrls();
-  }, [revokeReceivedFileUrls]);
+  }, [resetTransferProgress, revokeReceivedFileUrls]);
 
   const disconnect = useCallback(() => {
-    cleanupConnection();
+    intentionalCloseRef.current = true;
+    wasConnectedRef.current = false;
+    const code = activeRoomCodeRef.current;
+    cleanupPeerOnly('peer-disconnect');
+    if (code) {
+      deleteRoomFromKv(code);
+      clearRoomRole(code);
+    }
     clearAllFiles();
+    activeRoomCodeRef.current = '';
+    epochRef.current = 0;
+    setRoomCode('');
     setShareUrl('');
     setRole('host');
+    roleRef.current = 'host';
     setError('');
-    setActiveSignalingBase('');
-    setIsSending(false);
     setConnectionStatus('Idle');
-    setConnectionDetail('Generate a LAN link and open it from another device on the same network.');
-    autoJoinRef.current = '';
+    setConnectionDetail(
+      'Create a room or enter a 6-character code from another device on the same Wi-Fi or hotspot.',
+    );
+    syncUrlCode('');
+  }, [cleanupPeerOnly, clearAllFiles, deleteRoomFromKv]);
 
-    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-    window.history.replaceState({}, '', cleanUrl);
-  }, [cleanupConnection, clearAllFiles]);
-
+  // On page reload/close, signal `peer-reloading` (NOT `peer-disconnect`) so the other peer auto-reconnects!
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const offer = params.get('offer');
-    const sig = params.get('sig');
-
-    if (offer) {
-      if (autoJoinRef.current === offer) {
-        return () => {
-          cleanupConnection();
-        };
+    const onBeforeUnload = () => {
+      if (channelRef.current?.readyState === 'open') {
+        try {
+          channelRef.current.send(JSON.stringify({ type: 'peer-reloading' }));
+        } catch {
+          // Ignore unload send errors.
+        }
       }
-
-      autoJoinRef.current = offer;
-      queueMicrotask(() => {
-        joinFromOfferToken(offer, sig || '');
-      });
-    }
-
-    return () => {
-      cleanupConnection();
-      revokeReceivedFileUrls();
-      autoJoinRef.current = '';
     };
-  }, [cleanupConnection, joinFromOfferToken, revokeReceivedFileUrls]);
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      intentionalCloseRef.current = true;
+      cleanupPeerOnly('peer-reloading');
+      revokeReceivedFileUrls();
+    };
+  }, [cleanupPeerOnly, revokeReceivedFileUrls]);
 
   return {
     connectionStatus,
     connectionDetail,
+    roomCode,
     shareUrl,
     role,
     error,
-    activeSignalingBase,
     selectedFiles,
+    sentFiles,
     isSending,
     sendProgress,
+    sendSpeedBps,
+    sendEtaSeconds,
     currentSendName,
     receiveProgress,
+    receiveSpeedBps,
+    receiveEtaSeconds,
     currentReceiveName,
     receivedFiles,
+    messages,
     isConnected: connectionStatus === 'Connected',
-    formatSize,
-    createConnectionUrl,
-    selectFiles,
-    sendSelectedFiles,
-    disconnect,
+    createRoom,
+    resumeHostRoom,
+    joinRoom,
+    addSelectedFiles,
+    removeSelectedFile,
+    sendFiles,
+    cancelSend,
+    sendTextMessage,
     clearAllFiles,
+    disconnect,
+    setError,
   };
 }

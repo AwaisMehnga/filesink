@@ -1,0 +1,16 @@
+{
+  "name": "filesink — Instant Wi-Fi & Hotspot File Sharing",
+  "short_name": "filesink",
+  "start_url": "/share",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#09090b",
+  "description": "Direct peer-to-peer file and text sharing over Wi-Fi and mobile hotspot.",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
