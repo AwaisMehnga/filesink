@@ -2,13 +2,57 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowRight, ArrowUpRight, Heart, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Heart,
+  Laptop,
+  Smartphone,
+  Tablet,
+  Wifi,
+} from 'lucide-react';
 
 const SinkParticleSection = lazy(() => import('../components/SinkParticleSection'));
 
 gsap.registerPlugin(ScrollTrigger);
 
 const LINKEDIN_URL = 'https://www.linkedin.com/in/awaismehnga/';
+const GITHUB_REPO_URL = 'https://github.com/awaismehnga/filesink';
+
+const HERO_DECK = [
+  {
+    index: '01',
+    title: 'SAME WIFI & HOTSPOT',
+    tag: 'DIRECT',
+    image: '/visuals/wifi-pipe.jpg',
+    caption: 'WORKS ON WIFI OR HOTSPOT',
+    toast: 'photo_raw.png received in original quality',
+  },
+  {
+    index: '02',
+    title: 'QR & 6-CHAR PAIRING',
+    tag: '3 SEC PAIR',
+    image: '/visuals/qr-pair.jpg',
+    caption: 'SCAN OR ENTER 6-CHAR CODE',
+    toast: 'Paired with MacBook on local network',
+  },
+  {
+    index: '03',
+    title: 'ORIGINAL QUALITY',
+    tag: 'NO COMPRESSION',
+    image: '/visuals/full-quality.jpg',
+    caption: 'KEEP FULL RESOLUTION FILES',
+    toast: '3 files ready to save (no compression)',
+  },
+  {
+    index: '04',
+    title: 'PRIVATE & ENCRYPTED',
+    tag: 'OPEN SOURCE',
+    image: '/visuals/encrypted-drain.jpg',
+    caption: 'NOTHING SAVED ONLINE',
+    toast: 'Private encrypted transfer complete',
+  },
+];
 
 const SINK_SPECS = [
   {
@@ -140,32 +184,32 @@ function MagneticBoxButton({ to, children, inverted = false, className = '' }) {
   );
 }
 
-function HeroPhotoDeck() {
+function HeroSection() {
   const deckRef = useRef(null);
+  const toastRef = useRef(null);
   const cardRefs = useRef([]);
   const isAnimatingRef = useRef(false);
   const isHoveredRef = useRef(false);
   const [order, setOrder] = useState([0, 1, 2, 3]);
 
-  // Layout cards in their crisp stacked GSAP positions
   const layoutCards = useCallback((currentOrder, animate = true) => {
     currentOrder.forEach((itemIdx, stackPos) => {
       const el = cardRefs.current[itemIdx];
       if (!el) return;
 
       const props = {
-        x: stackPos * 14,
-        y: stackPos * 12,
-        rotation: stackPos === 0 ? 0 : stackPos % 2 === 1 ? 1.8 : -1.5,
-        scale: 1 - stackPos * 0.04,
+        x: stackPos * 10,
+        y: stackPos * 9,
+        rotation: stackPos === 0 ? 0 : stackPos % 2 === 1 ? 1.6 : -1.4,
+        scale: 1 - stackPos * 0.035,
         zIndex: 40 - stackPos * 10,
-        opacity: 1 - stackPos * 0.14,
+        opacity: 1 - stackPos * 0.16,
       };
 
       if (animate) {
         gsap.to(el, {
           ...props,
-          duration: 0.55,
+          duration: 0.52,
           ease: 'power3.out',
         });
       } else {
@@ -174,7 +218,6 @@ function HeroPhotoDeck() {
     });
   }, []);
 
-  // Throw top card out and cycle it to the back
   const cycleCard = useCallback(() => {
     if (isAnimatingRef.current) return;
     isAnimatingRef.current = true;
@@ -189,25 +232,32 @@ function HeroPhotoDeck() {
       return;
     }
 
+    if (toastRef.current) {
+      gsap.fromTo(
+        toastRef.current,
+        { y: -6, scale: 0.96 },
+        { y: 0, scale: 1, duration: 0.35, ease: 'back.out(1.7)' },
+      );
+    }
+
     gsap.to(topEl, {
-      x: 90,
-      y: -18,
-      rotation: 7,
+      x: 75,
+      y: -14,
+      rotation: 6,
       opacity: 0,
-      duration: 0.3,
+      duration: 0.28,
       ease: 'power2.in',
       onComplete: () => {
         setOrder(nextOrder);
-        gsap.set(topEl, { x: 42, y: 36, rotation: -1.5, scale: 0.88, zIndex: 10 });
+        gsap.set(topEl, { x: 30, y: 27, rotation: -1.4, scale: 0.9, zIndex: 10 });
         layoutCards(nextOrder, true);
         setTimeout(() => {
           isAnimatingRef.current = false;
-        }, 320);
+        }, 300);
       },
     });
   }, [order, layoutCards]);
 
-  // Initial entrance fan
   useEffect(() => {
     const ctx = gsap.context(() => {
       order.forEach((itemIdx, stackPos) => {
@@ -215,37 +265,43 @@ function HeroPhotoDeck() {
         if (!el) return;
         gsap.fromTo(
           el,
-          { x: 40, y: 60, opacity: 0, scale: 0.9, rotation: 4 },
+          { x: 32, y: 48, opacity: 0, scale: 0.92, rotation: 3 },
           {
-            x: stackPos * 14,
-            y: stackPos * 12,
-            rotation: stackPos === 0 ? 0 : stackPos % 2 === 1 ? 1.8 : -1.5,
-            scale: 1 - stackPos * 0.04,
+            x: stackPos * 10,
+            y: stackPos * 9,
+            rotation: stackPos === 0 ? 0 : stackPos % 2 === 1 ? 1.6 : -1.4,
+            scale: 1 - stackPos * 0.035,
             zIndex: 40 - stackPos * 10,
-            opacity: 1 - stackPos * 0.14,
-            duration: 0.8,
-            delay: 0.18 + stackPos * 0.08,
+            opacity: 1 - stackPos * 0.16,
+            duration: 0.75,
+            delay: 0.15 + stackPos * 0.07,
             ease: 'power4.out',
           },
         );
       });
+
+      if (toastRef.current) {
+        gsap.fromTo(
+          toastRef.current,
+          { y: 18, opacity: 0, scale: 0.92 },
+          { y: 0, opacity: 1, scale: 1, duration: 0.65, delay: 0.45, ease: 'back.out(1.5)' },
+        );
+      }
     }, deckRef);
 
     return () => ctx.revert();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Gentle auto-shuffle when not hovered
   useEffect(() => {
     const interval = setInterval(() => {
       if (!isHoveredRef.current) {
         cycleCard();
       }
-    }, 4200);
+    }, 4500);
     return () => clearInterval(interval);
   }, [cycleCard]);
 
-  // Subtle multi-layer parallax on mousemove
   const handleMouseMove = (e) => {
     if (!deckRef.current || isAnimatingRef.current) return;
     const rect = deckRef.current.getBoundingClientRect();
@@ -255,10 +311,10 @@ function HeroPhotoDeck() {
     order.forEach((itemIdx, stackPos) => {
       const el = cardRefs.current[itemIdx];
       if (!el) return;
-      const depth = (4 - stackPos) * 5;
+      const depth = (4 - stackPos) * 4.5;
       gsap.to(el, {
-        x: stackPos * 14 + nx * depth,
-        y: stackPos * 12 + ny * depth,
+        x: stackPos * 10 + nx * depth,
+        y: stackPos * 9 + ny * depth,
         duration: 0.4,
         ease: 'power2.out',
         overwrite: 'auto',
@@ -273,67 +329,184 @@ function HeroPhotoDeck() {
     }
   };
 
-  const activeItem = SINK_SPECS[order[0]];
+  const activeItem = HERO_DECK[order[0]];
 
   return (
-    <div className="flex w-full max-w-[500px] flex-col">
-      {/* Stacked GSAP Photo Deck */}
-      <div
-        ref={deckRef}
-        onMouseEnter={() => {
-          isHoveredRef.current = true;
-        }}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        onClick={cycleCard}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            cycleCard();
-          }
-        }}
-        aria-label="Cycle preview frames"
-        className="relative aspect-[4/3] w-full cursor-pointer select-none pr-10 pb-9"
-      >
-        {SINK_SPECS.map((item, idx) => (
-          <div
-            key={item.index}
-            ref={(el) => {
-              cardRefs.current[idx] = el;
-            }}
-            className="absolute inset-0 mr-10 mb-9 overflow-hidden border-2 border-black bg-white box-shadow-hard"
-          >
-            <img
-              src={item.image}
-              alt={item.title}
-              className="h-full w-full object-cover grayscale contrast-110"
-            />
-            <div className="absolute left-3 top-3 border border-black bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-black">
-              /{item.index}
+    <section className="fs-hero border-b border-black">
+      {/* Plane 0: Center Visual Stage (feathered bottom edge behind giant headline) */}
+      <div className="fs-hero-stage">
+        <div
+          ref={deckRef}
+          onMouseEnter={() => {
+            isHoveredRef.current = true;
+          }}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={handleMouseLeave}
+          onClick={cycleCard}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              cycleCard();
+            }
+          }}
+          aria-label="Cycle preview frames"
+          className="fs-hero-stage-mask cursor-pointer select-none pr-7 pb-7"
+        >
+          {HERO_DECK.map((item, idx) => (
+            <div
+              key={item.index}
+              ref={(el) => {
+                cardRefs.current[idx] = el;
+              }}
+              className="absolute inset-0 mr-7 mb-7 overflow-hidden border-2 border-black bg-white box-shadow-hard"
+            >
+              <img
+                src={item.image}
+                alt={item.title}
+                className="h-full w-full object-cover grayscale contrast-110"
+              />
+              <div className="absolute left-3 top-3 border border-black bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-black">
+                /{item.index}
+              </div>
             </div>
-            <div className="absolute bottom-0 left-0 right-0 flex items-center justify-between border-t border-black bg-black/95 px-3.5 py-2 text-[10px] font-bold uppercase tracking-[0.18em] text-white">
-              <span className="truncate">{item.title}</span>
-              <span className="shrink-0 text-zinc-400">{item.tag}</span>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
-      {/* Deck control strip */}
-      <div className="mt-2 flex w-full items-center justify-between gap-3 border border-black bg-white px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-[0.16em]">
-        <span className="truncate text-zinc-600">
-          {activeItem.index}/04 • {activeItem.caption}
+      {/* Plane 1: Giant 2-Line Staggered Poster Headline */}
+      <h1 className="fs-hero-headline font-display font-bold uppercase tracking-[-0.055em] text-black">
+        <span className="block overflow-hidden pb-1">
+          <span className="hero-line-inner block">FAST, PRIVATE</span>
         </span>
-        <button
-          type="button"
-          onClick={cycleCard}
-          className="inline-flex shrink-0 items-center gap-1.5 border border-black bg-black px-2.5 py-1 text-white transition-colors hover:bg-white hover:text-black"
+        <span className="mt-1 flex justify-end overflow-hidden pb-1">
+          <span className="hero-line-inner inline-flex items-baseline gap-3">
+            <span>FILE</span>
+            <span className="bg-black px-3 py-0.5 text-white">SHARING.</span>
+          </span>
+        </span>
+      </h1>
+
+      {/* Plane 2: Floating 3D-Tilted Boxy Transfer Notification Card */}
+      <button
+        ref={toastRef}
+        type="button"
+        onClick={cycleCard}
+        aria-label="Next preview notification"
+        className="fs-hero-toast flex cursor-pointer items-center gap-2.5 border-2 border-black bg-white px-3 py-2 text-left box-shadow-hard-sm transition-transform hover:scale-[1.02]"
+      >
+        <img src="/logo.svg" alt="" className="h-7 w-7 shrink-0 border border-black" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-[0.16em]">
+            <span className="text-black">filesink</span>
+            <span className="text-zinc-400">now</span>
+          </div>
+          <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-zinc-700">
+            {activeItem.toast}
+          </p>
+        </div>
+        <img
+          src={activeItem.image}
+          alt=""
+          className="h-8 w-8 shrink-0 border border-black object-cover grayscale"
+        />
+      </button>
+
+      {/* Plane 3a: Proof Stat & Device Cluster (Desktop top-left / Tablet top-right / Mobile bottom) */}
+      <div className="fs-hero-proof hero-sub">
+        <TrustStatBlock />
+      </div>
+
+      {/* Plane 3b: Editorial Copy + Responsive CTAs + Secondary GitHub Link */}
+      <div className="fs-hero-side hero-sub">
+        <p className="text-sm leading-6 font-medium text-zinc-800 sm:text-base sm:leading-7">
+          Share photos, documents, and links between your devices on the same Wi-Fi or mobile
+          hotspot.
+        </p>
+
+        <div className="fs-hero-side-actions">
+          <MagneticBoxButton to="/share">
+            <span>START SHARING</span>
+            <ArrowRight size={15} />
+          </MagneticBoxButton>
+
+          <a
+            href="#how-it-works"
+            className="inline-flex items-center justify-between gap-3 border border-black bg-white px-5 py-4 text-xs font-bold uppercase tracking-[0.18em] text-black transition-colors hover:bg-zinc-100"
+          >
+            <span>HOW IT WORKS</span>
+            <span className="border-l border-black/30 pl-3 text-[10px] text-zinc-500">
+              3 STEPS
+            </span>
+          </a>
+        </div>
+
+        <p className="mt-3 text-xs text-zinc-500">
+          Open source?{' '}
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-black underline underline-offset-4 hover:opacity-70"
+          >
+            View on GitHub
+          </a>
+        </p>
+      </div>
+
+      {/* Plane 3c: Desktop Bottom-Right Inline CTA Slot (beside Line 1, above Line 2) */}
+      <div className="fs-hero-actions hero-sub">
+        <MagneticBoxButton to="/share">
+          <span>START SHARING</span>
+          <ArrowRight size={15} />
+        </MagneticBoxButton>
+
+        <a
+          href="#how-it-works"
+          className="inline-flex items-center gap-3 border border-black bg-white px-5 py-4 text-xs font-bold uppercase tracking-[0.18em] text-black transition-colors hover:bg-zinc-100"
         >
-          <RefreshCw size={11} />
-          <span>NEXT</span>
-        </button>
+          <span>HOW IT WORKS</span>
+          <span className="border-l border-black/30 pl-3 text-[10px] text-zinc-500">
+            3 STEPS
+          </span>
+        </a>
+      </div>
+    </section>
+  );
+}
+
+function TrustStatBlock() {
+  return (
+    <div className="flex flex-col items-start">
+      <div className="flex items-center gap-3">
+        <span className="font-display text-4xl font-bold tracking-[-0.04em] text-black xl:text-5xl">
+          100%
+        </span>
+        <div className="text-[11px] font-semibold leading-tight text-zinc-600">
+          <span className="block text-black">open source</span>
+          <span className="block">free forever</span>
+        </div>
+      </div>
+
+      {/* Boxy device cluster */}
+      <div className="mt-3 flex items-center">
+        {[
+          { Icon: Laptop, label: 'Laptop' },
+          { Icon: Smartphone, label: 'Phone' },
+          { Icon: Tablet, label: 'Tablet' },
+          { Icon: Wifi, label: 'Wi-Fi & Hotspot' },
+        ].map(({ Icon, label }, idx) => (
+          <span
+            key={label}
+            title={label}
+            className={`grid h-9 w-9 place-items-center border border-black ${
+              idx % 2 === 0 ? 'bg-white text-black' : 'bg-black text-white'
+            } ${idx > 0 ? '-ml-[1px]' : ''}`}
+          >
+            <Icon size={15} />
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -583,68 +756,8 @@ export default function HomePage() {
         )}
       </div>
 
-      {/* SECTION 1: FULL-BODIED 2-COLUMN EDITORIAL HERO + GSAP STACKED PHOTO DECK */}
-      <section className="border-b border-black px-4 py-10 sm:px-6 sm:py-14">
-        <div className="mx-auto max-w-6xl">
-          <div className="grid items-center gap-10 md:grid-cols-[1.05fr_0.95fr] lg:gap-12">
-            {/* Left Column: Kinetic Typography + Actions + Mini Spec Strip */}
-            <div className="flex flex-col">
-              <h1 className="font-display text-[3.2rem] leading-[0.88] font-bold uppercase tracking-[-0.05em] text-black sm:text-7xl xl:text-[5.4rem]">
-                <span className="block overflow-hidden pb-1">
-                  <span className="hero-line-inner block">FAST, PRIVATE</span>
-                </span>
-                <span className="block overflow-hidden pb-1">
-                  <span className="hero-line-inner block">FILE</span>
-                </span>
-                <span className="block overflow-hidden pb-2">
-                  <span className="hero-line-inner inline-block bg-black px-3 text-white">
-                    SHARING.
-                  </span>
-                </span>
-              </h1>
-
-              <p className="hero-sub mt-6 max-w-md text-sm leading-7 font-medium text-zinc-700 sm:text-base">
-                Share photos, documents, and links between your devices on the same Wi-Fi or mobile
-                hotspot. Open source, no apps, and no sign-up required.
-              </p>
-
-              <div className="hero-sub mt-7 flex flex-wrap items-center gap-3">
-                <MagneticBoxButton to="/share">
-                  <span>START SHARING</span>
-                  <ArrowRight size={15} />
-                </MagneticBoxButton>
-                <a
-                  href="#how-it-works"
-                  className="inline-flex items-center gap-2 border border-black bg-white px-5 py-4 text-xs font-bold uppercase tracking-[0.2em] text-black transition-colors hover:bg-zinc-100"
-                >
-                  <span>HOW IT WORKS</span>
-                </a>
-              </div>
-
-              {/* Anchoring 3-cell mini summary bar */}
-              <div className="hero-sub mt-8 grid max-w-md grid-cols-3 border border-black bg-white text-[10px] font-bold uppercase tracking-[0.16em]">
-                <div className="border-r border-black px-3 py-2.5">
-                  <span className="block text-zinc-400">NETWORK</span>
-                  <span className="text-black">WIFI &amp; HOTSPOT</span>
-                </div>
-                <div className="border-r border-black px-3 py-2.5">
-                  <span className="block text-zinc-400">STORAGE</span>
-                  <span className="text-black">NOTHING SAVED</span>
-                </div>
-                <div className="px-3 py-2.5">
-                  <span className="block text-zinc-400">LICENSE</span>
-                  <span className="text-black">OPEN SOURCE</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Interactive GSAP Stacked Editorial Photo Deck */}
-            <div className="flex w-full justify-center md:justify-end">
-              <HeroPhotoDeck />
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* SECTION 1: FULL-SCREEN POSTER HERO (Unified DOM, 8x.social/for-brands layout) */}
+      <HeroSection />
 
       {/* SECTION 2: KINETIC INFINITE MARQUEE */}
       <section

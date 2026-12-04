@@ -87,3 +87,204 @@
     transform: translateX(260%);
   }
 }
+
+/* =========================================================
+   filesink Full-Screen Poster Hero (8x.social/for-brands structure)
+   ========================================================= */
+.fs-hero {
+  --hero-h: max(660px, min(calc(100svh - 65px), 100vw));
+  --gutter: clamp(20px, 3.4vw, 56px);
+  --pad-b: clamp(18px, 3vh, 36px);
+  --hero-f: clamp(3.6rem, min(8.6vw, calc(var(--hero-h) * 0.145)), 8.2rem);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  height: var(--hero-h);
+}
+
+.fs-hero-stage {
+  position: absolute;
+  z-index: 0;
+  top: clamp(56px, 8vh, 88px);
+  left: 50%;
+  transform: translateX(calc(-50% - 2.4vw));
+  width: min(clamp(360px, 38vw, 520px), calc(var(--hero-h) - 160px));
+  aspect-ratio: 1 / 1;
+}
+
+.fs-hero-stage-mask {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 99%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 99%);
+}
+
+.fs-hero-toast {
+  position: absolute;
+  z-index: 20;
+  top: clamp(72px, 10vh, 104px);
+  left: calc(50% + clamp(24px, 5vw, 96px));
+  max-width: 280px;
+  transform: perspective(1000px) rotateX(2deg) rotateY(-6deg);
+}
+
+.fs-hero-proof {
+  position: absolute;
+  z-index: 4;
+  left: var(--gutter);
+  top: 15%;
+}
+
+.fs-hero-side {
+  position: absolute;
+  z-index: 4;
+  right: var(--gutter);
+  top: 32%;
+  width: clamp(240px, 22vw, 330px);
+}
+
+.fs-hero-side-actions {
+  display: none;
+}
+
+.fs-hero-actions {
+  position: absolute;
+  z-index: 4;
+  right: var(--gutter);
+  bottom: calc(var(--pad-b) + var(--hero-f) * 1.06 + 4px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.fs-hero-headline {
+  position: absolute;
+  z-index: 3;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: var(--pad-b);
+  font-size: var(--hero-f);
+  line-height: 0.86;
+}
+
+/* Tablet layout (768px - 1023px) */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .fs-hero {
+    --hero-h: max(680px, min(calc(100svh - 65px), 98vw));
+    --gutter: 28px;
+    --pad-b: 24px;
+    --hero-f: clamp(3rem, 9.2vw, 5.4rem);
+    height: var(--hero-h);
+  }
+
+  .fs-hero-stage {
+    left: var(--gutter);
+    transform: none;
+    top: 52px;
+    width: min(calc(100% - 295px - var(--gutter) * 2), calc(var(--hero-h) - 160px));
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+
+  .fs-hero-toast {
+    top: 66px;
+    left: auto;
+    right: calc(var(--gutter) + 276px);
+    max-width: 245px;
+  }
+
+  .fs-hero-proof {
+    left: auto;
+    right: var(--gutter);
+    top: 7%;
+    width: 256px;
+  }
+
+  .fs-hero-side {
+    right: var(--gutter);
+    top: 30%;
+    width: 256px;
+  }
+
+  .fs-hero-actions {
+    display: none;
+  }
+
+  .fs-hero-side-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 18px 0 16px;
+  }
+}
+
+/* Mobile layout (<= 767px) */
+@media (max-width: 767px) {
+  .fs-hero {
+    --gutter: 18px;
+    --hero-f: clamp(2.45rem, 11.4vw, 3.5rem);
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100svh - 61px);
+    padding-bottom: 32px;
+  }
+
+  .fs-hero-stage {
+    position: absolute;
+    top: 38px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(calc(100% - var(--gutter) * 2), 380px);
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+
+  .fs-hero-toast {
+    position: absolute;
+    top: 48px;
+    right: var(--gutter);
+    left: auto;
+    max-width: 244px;
+    transform: perspective(1000px) rotateX(1deg) rotateY(-4deg);
+  }
+
+  .fs-hero-headline {
+    position: relative;
+    inset: auto;
+    order: 1;
+    margin: min(calc(100vw - 68px), 345px) var(--gutter) 0;
+    font-size: var(--hero-f);
+    line-height: 0.88;
+  }
+
+  .fs-hero-side {
+    position: relative;
+    inset: auto;
+    order: 2;
+    width: auto;
+    margin: 22px var(--gutter) 0;
+  }
+
+  .fs-hero-actions {
+    display: none;
+  }
+
+  .fs-hero-side-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 18px 0 16px;
+  }
+
+  .fs-hero-proof {
+    position: relative;
+    inset: auto;
+    order: 3;
+    width: auto;
+    margin: 28px var(--gutter) 0;
+  }
+}
