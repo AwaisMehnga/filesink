@@ -12,63 +12,63 @@ const LINKEDIN_URL = 'https://www.linkedin.com/in/awaismehnga/';
 const SINK_SPECS = [
   {
     index: '01',
-    title: 'DIRECT HOTSPOT LINK',
-    tag: '64KB STREAM',
-    image: '/visuals/wifi-pipe.jpg',
-    caption: 'LOCAL HOTSPOT // DIRECT P2P',
+    title: 'CHAT APPS RUIN QUALITY',
+    tag: 'COMPRESSED',
+    image: '/visuals/full-quality.jpg',
+    caption: 'KEEP ORIGINAL PHOTO & VIDEO QUALITY',
   },
   {
     index: '02',
-    title: 'QR & 6-CHAR CODE',
-    tag: '3 SEC PAIR',
-    image: '/visuals/qr-pair.jpg',
-    caption: 'SCAN OR TYPE // INSTANT LINK',
+    title: 'CABLES & WRONG ADAPTERS',
+    tag: 'CLUTTERED',
+    image: '/visuals/problem-cables.jpg',
+    caption: 'NO USB DRIVES OR CORDS NEEDED',
   },
   {
     index: '03',
-    title: 'ZERO CLOUD STORAGE',
-    tag: '0 BYTES SAVED',
-    image: '/visuals/zero-residue.jpg',
-    caption: 'NO BUCKETS // NO RETENTION',
+    title: 'SLOW UPLOADS & SIZE CAPS',
+    tag: '25 MB LIMITS',
+    image: '/visuals/wifi-pipe.jpg',
+    caption: 'MOVE FILES RIGHT ACROSS YOUR DESK',
   },
   {
     index: '04',
-    title: 'END-TO-END ENCRYPTED',
-    tag: 'AES-GCM + DTLS',
+    title: 'FORCED LOGINS & STORAGE',
+    tag: 'TRACKED',
     image: '/visuals/encrypted-drain.jpg',
-    caption: 'CLIENT-SIDE KEYS // E2E TUNNEL',
+    caption: 'NO ACCOUNTS • NOTHING STORED ONLINE',
   },
 ];
 
 const FLOW_CARDS = [
   {
     num: '01',
-    title: 'ENABLE HOTSPOT',
-    line: 'Turn on your phone hotspot and connect your second device.',
+    title: 'JOIN WIFI OR HOTSPOT',
+    line: 'Connect both devices to the same Wi-Fi network or mobile hotspot.',
     image: '/visuals/wifi-pipe.jpg',
-    badge: 'HOTSPOT',
+    badge: 'CONNECT',
   },
   {
     num: '02',
     title: 'SCAN OR ENTER CODE',
-    line: 'Open /share on both devices and pair with the QR or 6-char code.',
+    line: 'Open filesink on both devices and pair with the QR or 6-character code.',
     image: '/visuals/qr-pair.jpg',
     badge: 'PAIR',
   },
   {
     num: '03',
-    title: 'TRANSFER DIRECTLY',
-    line: 'Drop files or send links straight over your local hotspot.',
-    image: '/visuals/zero-residue.jpg',
-    badge: 'STREAM',
+    title: 'SEND ORIGINAL FILES',
+    line: 'Drop full-quality photos, documents, or links and save them right away.',
+    image: '/visuals/full-quality.jpg',
+    badge: 'SHARE',
   },
 ];
 
 const METRICS = [
-  { value: 0, suffix: ' B', label: 'LEFT IN CLOUD' },
-  { value: 64, suffix: ' KB', label: 'PIPE CHUNK' },
-  { value: 300, suffix: ' s', label: 'ROOM EXPIRY' },
-  { value: 0, suffix: '', label: 'APPS NEEDED' },
+  { value: 0, suffix: '', label: 'ACCOUNTS NEEDED' },
+  { value: 3, suffix: ' MIN', label: 'ROOM EXPIRY' },
+  { value: 2, suffix: '', label: 'WAYS TO PAIR' },
+  { value: 100, suffix: '%', label: 'OPEN SOURCE' },
 ];
 
 function MagneticBoxButton({ to, children, inverted = false, className = '' }) {
@@ -323,7 +323,7 @@ function HeroPhotoDeck() {
       {/* Deck control strip */}
       <div className="mt-2 flex w-full items-center justify-between gap-3 border border-black bg-white px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-[0.16em]">
         <span className="truncate text-zinc-600">
-          {activeItem.index}/04 // {activeItem.caption}
+          {activeItem.index}/04 • {activeItem.caption}
         </span>
         <button
           type="button"
@@ -585,36 +585,26 @@ export default function HomePage() {
       {/* SECTION 1: FULL-BODIED 2-COLUMN EDITORIAL HERO + GSAP STACKED PHOTO DECK */}
       <section className="border-b border-black px-4 py-10 sm:px-6 sm:py-14">
         <div className="mx-auto max-w-6xl">
-          {/* Top spec line */}
-          <div className="hero-sub mb-8 flex flex-wrap items-center justify-between gap-3 border border-black bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[0.22em] text-black">
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-2 w-2 bg-black" />
-              FILESINK // DIRECT HOTSPOT TRANSFER
-            </span>
-            <span className="hidden sm:inline">CLICK STACK TO SHUFFLE FRAMES</span>
-            <span>0 BYTES IN CLOUD</span>
-          </div>
-
           <div className="grid items-center gap-10 md:grid-cols-[1.05fr_0.95fr] lg:gap-12">
             {/* Left Column: Kinetic Typography + Actions + Mini Spec Strip */}
             <div className="flex flex-col">
               <h1 className="font-display text-[3.2rem] leading-[0.88] font-bold uppercase tracking-[-0.05em] text-black sm:text-7xl xl:text-[5.4rem]">
                 <span className="block overflow-hidden pb-1">
-                  <span className="hero-line-inner block">SHARE FILES</span>
+                  <span className="hero-line-inner block">FAST, PRIVATE</span>
                 </span>
                 <span className="block overflow-hidden pb-1">
-                  <span className="hero-line-inner block">OVER YOUR</span>
+                  <span className="hero-line-inner block">FILE</span>
                 </span>
                 <span className="block overflow-hidden pb-2">
                   <span className="hero-line-inner inline-block bg-black px-3 text-white">
-                    HOTSPOT.
+                    SHARING.
                   </span>
                 </span>
               </h1>
 
               <p className="hero-sub mt-6 max-w-md text-sm leading-7 font-medium text-zinc-700 sm:text-base">
-                Turn on your phone&apos;s mobile hotspot, connect your second device, and transfer
-                files or links directly—no cloud uploads, no apps, no accounts.
+                Share photos, documents, and links between your devices on the same Wi-Fi or mobile
+                hotspot. Open source, no apps, and no sign-up required.
               </p>
 
               <div className="hero-sub mt-7 flex flex-wrap items-center gap-3">
@@ -630,19 +620,19 @@ export default function HomePage() {
                 </a>
               </div>
 
-              {/* Anchoring 3-cell mini telemetry bar */}
+              {/* Anchoring 3-cell mini summary bar */}
               <div className="hero-sub mt-8 grid max-w-md grid-cols-3 border border-black bg-white text-[10px] font-bold uppercase tracking-[0.16em]">
                 <div className="border-r border-black px-3 py-2.5">
-                  <span className="block text-zinc-400">CLOUD</span>
-                  <span className="text-black">0 BYTES</span>
+                  <span className="block text-zinc-400">NETWORK</span>
+                  <span className="text-black">WIFI &amp; HOTSPOT</span>
                 </div>
                 <div className="border-r border-black px-3 py-2.5">
-                  <span className="block text-zinc-400">STREAM</span>
-                  <span className="text-black">64KB P2P</span>
+                  <span className="block text-zinc-400">STORAGE</span>
+                  <span className="text-black">NOTHING SAVED</span>
                 </div>
                 <div className="px-3 py-2.5">
-                  <span className="block text-zinc-400">CIPHER</span>
-                  <span className="text-black">AES-GCM</span>
+                  <span className="block text-zinc-400">LICENSE</span>
+                  <span className="text-black">OPEN SOURCE</span>
                 </div>
               </div>
             </div>
@@ -676,17 +666,17 @@ export default function HomePage() {
               className="flex items-center gap-8 pr-8 text-xs font-bold uppercase tracking-[0.24em]"
             >
               <span>FILESINK</span>
-              <span className="text-zinc-500">//</span>
-              <span>DIRECT HOTSPOT P2P</span>
-              <span className="text-zinc-500">//</span>
-              <span>ZERO CLOUD STORAGE</span>
-              <span className="text-zinc-500">//</span>
-              <span>64KB CHUNKS</span>
-              <span className="text-zinc-500">//</span>
-              <span>AES-GCM ENCRYPTED</span>
-              <span className="text-zinc-500">//</span>
-              <span>NO APPS NEEDED</span>
-              <span className="text-zinc-500">//</span>
+              <span className="text-zinc-500">•</span>
+              <span>SAME WIFI &amp; HOTSPOT</span>
+              <span className="text-zinc-500">•</span>
+              <span>NOTHING STORED ONLINE</span>
+              <span className="text-zinc-500">•</span>
+              <span>QR &amp; CODE PAIRING</span>
+              <span className="text-zinc-500">•</span>
+              <span>PRIVATE &amp; ENCRYPTED</span>
+              <span className="text-zinc-500">•</span>
+              <span>OPEN SOURCE</span>
+              <span className="text-zinc-500">•</span>
             </div>
           ))}
         </div>
@@ -704,10 +694,10 @@ export default function HomePage() {
           <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-zinc-500">
-                [01 // FEATURES]
+                01 THE PROBLEM
               </p>
               <h2 className="font-display mt-2 text-4xl font-bold uppercase tracking-[-0.05em] text-black sm:text-6xl">
-                BUILT FOR HOTSPOT SPEED.
+                MOVING ONE FILE SHOULDN&apos;T BE HARD.
               </h2>
             </div>
             <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-zinc-500">
@@ -742,10 +732,10 @@ export default function HomePage() {
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-zinc-500">
-                [03 // 3 STEPS]
+                03 HOW IT WORKS
               </p>
               <h2 className="font-display mt-2 text-4xl font-bold uppercase tracking-[-0.05em] text-black sm:text-6xl">
-                TURN ON. PAIR. SEND.
+                CONNECT. PAIR. SEND.
               </h2>
             </div>
             <span className="border border-black px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em]">
@@ -792,36 +782,49 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* SECTION 5: MINIMAL TOPOLOGY BLUEPRINT */}
+      {/* SECTION 5: OPEN SOURCE PROJECT */}
       <section id="privacy" className="pipe-section border-b border-black px-4 py-16 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-6xl">
-          <div className="mb-10">
-            <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-zinc-500">
-              [04 // TOPOLOGY]
-            </p>
-            <h2 className="font-display mt-2 text-4xl font-bold uppercase tracking-[-0.05em] text-black sm:text-6xl">
-              DIRECT HOTSPOT. NO CLOUD.
-            </h2>
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-zinc-500">
+                04 OPEN SOURCE
+              </p>
+              <h2 className="font-display mt-2 text-4xl font-bold uppercase tracking-[-0.05em] text-black sm:text-6xl">
+                OPEN SOURCE FOR EVERYONE.
+              </h2>
+            </div>
+            <a
+              href="https://github.com/awaismehnga/filesink"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 border border-black bg-black px-5 py-3 text-xs font-bold uppercase tracking-[0.2em] text-white box-shadow-hard-sm transition-colors hover:bg-white hover:text-black"
+            >
+              <span>VIEW ON GITHUB</span>
+              <ArrowUpRight size={15} />
+            </a>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="pipe-card border border-black bg-white p-6 sm:p-8">
               <div className="flex items-center justify-between border-b border-zinc-300 pb-3 text-xs font-bold uppercase tracking-[0.2em] text-zinc-500">
-                <span>CLOUD UPLOAD</span>
-                <span>4 HOPS</span>
+                <span>FREE TO USE</span>
+                <span>MIT LICENSE</span>
               </div>
-              <p className="mt-5 font-mono-code text-xs leading-7 uppercase tracking-[0.14em] text-zinc-600">
-                DEVICE A &rarr; ISP &rarr; CLOUD BUCKET &rarr; ISP &rarr; DEVICE B
+              <p className="mt-5 text-sm leading-7 text-zinc-700">
+                filesink is free for anyone to use on the same Wi-Fi or mobile hotspot. No
+                subscriptions, no ads, and no accounts required.
               </p>
             </div>
 
             <div className="pipe-card border border-black bg-black p-6 text-white box-shadow-hard sm:p-8">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3 text-xs font-bold uppercase tracking-[0.2em]">
-                <span>FILESINK LAN</span>
-                <span className="bg-white px-2 py-0.5 text-[10px] text-black">1 DIRECT PIPE</span>
+                <span>TRANSPARENT CODE</span>
+                <span className="bg-white px-2 py-0.5 text-[10px] text-black">COMMUNITY</span>
               </div>
-              <p className="mt-5 font-mono-code text-xs leading-7 font-bold uppercase tracking-[0.14em] text-white">
-                DEVICE A &larr;==== MOBILE HOTSPOT ====&rarr; DEVICE B
+              <p className="mt-5 text-sm leading-7 text-zinc-300">
+                Every line of code is public on GitHub. Inspect how your files are handled, suggest
+                improvements, or host your own instance anytime.
               </p>
             </div>
           </div>
@@ -869,7 +872,7 @@ export default function HomePage() {
       {/* FOOTER */}
       <footer className="bg-white">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-3 px-4 py-5 text-[11px] font-medium uppercase tracking-[0.16em] text-zinc-600 sm:flex-row sm:px-6">
-          <span>FILESINK // CLOUDFLARE PAGES + WEBRTC</span>
+          <span>FILESINK • OPEN SOURCE FILE SHARING</span>
           <a
             href={LINKEDIN_URL}
             target="_blank"

@@ -12,9 +12,11 @@ export default function Navbar() {
     <header className="sticky top-0 z-50 border-b border-black bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Link to="/" className="group flex min-w-0 items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center border border-black bg-black text-xs font-bold uppercase tracking-[0.2em] text-white transition-colors group-hover:bg-white group-hover:text-black">
-            FS
-          </span>
+          <img
+            src="/logo.svg"
+            alt="filesink logo"
+            className="h-9 w-9 shrink-0 border border-black transition-transform duration-200 group-hover:scale-105"
+          />
           <div className="min-w-0 leading-tight">
             <p className="text-[10px] font-medium uppercase tracking-[0.26em] text-zinc-500">
               DIRECT TRANSFER
@@ -24,23 +26,6 @@ export default function Navbar() {
             </p>
           </div>
         </Link>
-
-        {!isSharePage && (
-          <nav className="hidden items-center gap-6 text-[11px] font-bold uppercase tracking-[0.2em] text-zinc-600 md:flex">
-            <a href="#features" className="transition-colors hover:text-black">
-              Features
-            </a>
-            <a href="#sandbox" className="transition-colors hover:text-black">
-              3D View
-            </a>
-            <a href="#how-it-works" className="transition-colors hover:text-black">
-              How It Works
-            </a>
-            <a href="#privacy" className="transition-colors hover:text-black">
-              Topology
-            </a>
-          </nav>
-        )}
 
         <div className="flex items-center gap-2">
           <a

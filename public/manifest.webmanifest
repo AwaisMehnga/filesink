@@ -1,11 +1,11 @@
 {
-  "name": "filesink — Instant Wi-Fi & Hotspot File Sharing",
+  "name": "filesink | Direct File Sharing",
   "short_name": "filesink",
   "start_url": "/share",
   "display": "standalone",
-  "background_color": "#fafafa",
-  "theme_color": "#09090b",
-  "description": "Direct peer-to-peer file and text sharing over Wi-Fi and mobile hotspot.",
+  "background_color": "#ffffff",
+  "theme_color": "#0a0a0a",
+  "description": "Send photos, videos, and files directly between your devices over Wi-Fi or mobile hotspot. No sign-up and no cloud storage.",
   "icons": [
     {
       "src": "/favicon.svg",

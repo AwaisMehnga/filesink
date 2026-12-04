@@ -16,13 +16,34 @@ const ROOM_TTL_MS = 3 * 60 * 1000; // Matches Cloudflare KV 3-minute TTL
 const CONNECT_TIMEOUT_MS = 15000;
 const RECONNECT_GRACE_MS = 30000; // 30s grace window before purging stale session
 
-// Lightweight STUN servers resolve cross-device Wi-Fi/hotspot mDNS issues without relaying any file data
-const RTC_CONFIG = {
+// Direct LAN/hotspot first (iceTransportPolicy: 'all'), with Cloudflare Calls TURN fallback
+const DEFAULT_RTC_CONFIG = {
+  iceTransportPolicy: 'all',
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
   ],
+};
+
+let cachedRtcConfig = null;
+const fetchRtcConfig = async () => {
+  if (cachedRtcConfig) return cachedRtcConfig;
+  try {
+    const res = await fetch('/api/ice-servers', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+        cachedRtcConfig = {
+          iceTransportPolicy: 'all',
+          iceServers: data.iceServers,
+        };
+        return cachedRtcConfig;
+      }
+    }
+  } catch {
+    // Fall back to default STUN config.
+  }
+  return DEFAULT_RTC_CONFIG;
 };
 
 const ROLE_STORAGE_PREFIX = 'filesink_role_';
@@ -155,8 +176,9 @@ export const formatEta = (seconds) => {
 
 export function useSecureP2PLink() {
   const [connectionStatus, setConnectionStatus] = useState('Idle');
+  const [connectionPath, setConnectionPath] = useState('');
   const [connectionDetail, setConnectionDetail] = useState(
-    'Create a room or enter a 6-character code from another device on the same Wi-Fi or hotspot.',
+    'Share the QR code or 6-character code with your other device to start.',
   );
   const [roomCode, setRoomCode] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -502,9 +524,37 @@ export function useSecureP2PLink() {
     candidatePollRef.current = setInterval(pollCandidates, 1000);
   }, []);
 
+  const detectConnectionPath = useCallback(async () => {
+    const pc = peerRef.current;
+    if (!pc?.getStats) return;
+    try {
+      const stats = await pc.getStats();
+      let activePair = null;
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
+          activePair = report;
+        }
+      });
+      if (!activePair) return;
+      const localCand = stats.get(activePair.localCandidateId);
+      const remoteCand = stats.get(activePair.remoteCandidateId);
+      const localType = localCand?.candidateType || '';
+      const remoteType = remoteCand?.candidateType || '';
+      if (localType === 'relay' || remoteType === 'relay') {
+        setConnectionPath('Relay');
+      } else if (localType === 'host' && remoteType === 'host') {
+        setConnectionPath('Local Wi-Fi');
+      } else {
+        setConnectionPath('Direct');
+      }
+    } catch {
+      // Ignore stats errors.
+    }
+  }, []);
+
   const setupPeer = useCallback(
-    (peerRole) => {
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+    (peerRole, rtcConfig = DEFAULT_RTC_CONFIG) => {
+      const pc = new RTCPeerConnection(rtcConfig);
       pendingLocalCandidatesRef.current = [];
       candidateStatsRef.current = { host: 0, srflx: 0, relay: 0 };
 
@@ -531,23 +581,21 @@ export function useSecureP2PLink() {
           wasConnectedRef.current = true;
           setError('');
           setConnectionStatus('Connected');
-          setConnectionDetail('Direct encrypted LAN tunnel active.');
+          setConnectionDetail('Your devices are connected and ready to share.');
+          detectConnectionPath();
         } else if (state === 'connecting') {
           setConnectionStatus('Connecting');
-          setConnectionDetail('Establishing direct Wi-Fi / hotspot link...');
+          setConnectionDetail('Connecting your devices...');
         } else if (state === 'failed') {
           if (!intentionalCloseRef.current && wasConnectedRef.current && activeRoomCodeRef.current) {
             reconnectFnRef.current?.();
           } else {
             clearTimers();
-            const stats = candidateStatsRef.current;
             setConnectionStatus('Failed');
             setConnectionDetail(
-              `Direct P2P blocked on this Wi-Fi (ICE: ${stats.host} host, ${stats.srflx} srflx). Your router likely has AP/Client Isolation enabled or blocks NAT hairpinning. Try a mobile hotspot.`,
+              'Could not connect right now. Make sure both devices are online and try again.',
             );
-            setError(
-              `Direct P2P connection failed (${stats.host} host, ${stats.srflx} srflx). Router may have AP Isolation enabled—try a mobile hotspot.`,
-            );
+            setError('Could not connect your devices. Please try generating a new code.');
           }
         } else if (state === 'disconnected' || state === 'closed') {
           if (!intentionalCloseRef.current && wasConnectedRef.current && activeRoomCodeRef.current) {
@@ -574,10 +622,8 @@ export function useSecureP2PLink() {
     connectTimeoutRef.current = setTimeout(() => {
       if (channelRef.current?.readyState !== 'open') {
         setConnectionStatus('Failed');
-        setConnectionDetail(
-          'Connection timed out. Make sure both devices are on the same Wi-Fi or mobile hotspot without AP isolation.',
-        );
-        setError('Direct LAN connection timed out.');
+        setConnectionDetail('Connection timed out. Please try again with a fresh code.');
+        setError('Connection timed out. Please try again.');
       }
     }, CONNECT_TIMEOUT_MS);
   }, []);
@@ -599,8 +645,8 @@ export function useSecureP2PLink() {
           setConnectionStatus(withGraceDeadline ? 'Disconnected' : 'Expired');
           setConnectionDetail(
             withGraceDeadline
-              ? 'Connection lost for too long. Old session removed.'
-              : 'Room expired after 3 minutes. Create a new room to share.',
+              ? 'Connection was lost. Create a new room to reconnect.'
+              : 'This code expired. Generate a new code to continue.',
           );
           return;
         }
@@ -679,11 +725,12 @@ export function useSecureP2PLink() {
         setConnectionStatus(isReconnect ? 'Reconnecting' : 'Awaiting Peer');
         setConnectionDetail(
           isReconnect
-            ? 'Peer reloaded or dropped. Waiting to reconnect on the same room...'
-            : 'Scan the QR code or enter this code on another device on the same Wi-Fi or hotspot.',
+            ? 'The other device refreshed. Reconnecting automatically...'
+            : 'Scan the QR code or enter this code on your other device.',
         );
 
-        const pc = setupPeer('host');
+        const rtcConfig = await fetchRtcConfig();
+        const pc = setupPeer('host', rtcConfig);
         const channel = pc.createDataChannel('filesink-data', { ordered: true });
         channelRef.current = channel;
         setSecureChannelHandlers();
@@ -769,17 +816,20 @@ export function useSecureP2PLink() {
       );
 
       beginHostAnswerPolling(createdCode, createdEpoch, false);
+      return createdCode;
     } catch (err) {
       setError(err.message || 'Failed to create room.');
       setConnectionStatus('Idle');
       setConnectionDetail('Unable to create room. Check your connection and try again.');
+      return '';
     }
   }, [beginHostAnswerPolling, cleanupPeerOnly, deleteRoomFromKv, setSecureChannelHandlers, setupPeer]);
 
   const answerOfferForRoom = useCallback(
     async (code, roomData) => {
       const offer = await decryptSignalingPayload(code, roomData.encryptedOffer);
-      const pc = setupPeer('guest');
+      const rtcConfig = await fetchRtcConfig();
+      const pc = setupPeer('guest', rtcConfig);
       await pc.setRemoteDescription(offer);
 
       const answer = await pc.createAnswer();
@@ -877,7 +927,7 @@ export function useSecureP2PLink() {
 
         const roomData = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(roomData.error || 'Room not found or expired on this network.');
+          throw new Error('Room code not found or expired. Please check the code and try again.');
         }
 
         await answerOfferForRoom(code, roomData);
@@ -1101,6 +1151,7 @@ export function useSecureP2PLink() {
 
   return {
     connectionStatus,
+    connectionPath,
     connectionDetail,
     roomCode,
     shareUrl,

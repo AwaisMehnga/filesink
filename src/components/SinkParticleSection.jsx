@@ -10,20 +10,38 @@ const SHAPES = [
   {
     id: 0,
     code: '01',
-    name: 'SINK FUNNEL',
-    tag: 'DIRECT STREAM',
+    name: 'DROP',
+    tag: 'ORIGINAL QUALITY',
+    eyebrow: 'STEP 01',
+    line1: 'DROP',
+    line2: 'ANY',
+    line3: 'FILE.',
+    description:
+      'Photos, videos, documents, or links. Drop them into filesink in full original quality with no compression.',
   },
   {
     id: 1,
     code: '02',
-    name: 'FILE PACKET',
-    tag: '64KB ENCRYPTED CUBE',
+    name: 'PAIR',
+    tag: 'WIFI OR HOTSPOT',
+    eyebrow: 'STEP 02',
+    line1: 'SCAN',
+    line2: 'OR',
+    line3: 'TYPE.',
+    description:
+      'Connect your phone and laptop on the same Wi-Fi or mobile hotspot in seconds with a QR or 6-character code.',
   },
   {
     id: 2,
     code: '03',
-    name: 'HOTSPOT BRIDGE',
-    tag: 'MOBILE HOTSPOT P2P',
+    name: 'SINK',
+    tag: 'NOTHING SAVED',
+    eyebrow: 'STEP 03',
+    line1: 'ZERO',
+    line2: 'TRACE',
+    line3: 'LEFT.',
+    description:
+      'Private, encrypted, and open source. Your files are never saved online and rooms expire automatically.',
   },
 ];
 
@@ -490,10 +508,10 @@ export default function SinkParticleSection() {
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-zinc-500">
-              [02 // LOCAL PACKET ENGINE]
+              02 THE FILESINK SOLUTION
             </p>
             <h2 className="font-display mt-2 text-4xl font-bold uppercase tracking-[-0.05em] text-black sm:text-6xl">
-              DIRECT OVER HOTSPOT.
+              BUILT AROUND YOUR FILES.
             </h2>
           </div>
 
@@ -510,7 +528,7 @@ export default function SinkParticleSection() {
                     : 'bg-white text-black hover:bg-zinc-100'
                 }`}
               >
-                {s.code} // {s.name}
+                {s.code} {s.name}
               </button>
             ))}
           </div>
@@ -522,10 +540,10 @@ export default function SinkParticleSection() {
           <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-black/80 px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400 backdrop-blur-xs">
             <span className="inline-flex items-center gap-2 text-white">
               <Sparkles size={12} />
-              5,200 3D PARTICLES // MOVE TO ORBIT • CLICK TO EXPLODE &amp; MORPH
+              MOVE TO ORBIT • CLICK TO SWITCH VIEW
             </span>
             <span className="border border-white/30 px-2 py-0.5 text-white">
-              {SHAPES[activeShape].code} // {SHAPES[activeShape].tag}
+              {SHAPES[activeShape].code} • {SHAPES[activeShape].tag}
             </span>
           </div>
 
@@ -543,15 +561,15 @@ export default function SinkParticleSection() {
                   morphControllerRef.current?.next();
                 }
               }}
-              aria-label="Click to explode and morph 3D particle sculpture"
+              aria-label="Click to switch 3D view"
               className="absolute inset-0 cursor-pointer"
             />
 
-            {/* Left Reel-Inspired Hollow + Solid Typography Overlay */}
+            {/* Left Dynamic Hollow + Solid Typography Overlay (updates per active view) */}
             <div className="pointer-events-none relative z-10 flex h-full max-w-md flex-col justify-between p-6 sm:p-10">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-zinc-400">
-                  WEBRTC // PEER-TO-PEER
+                  {SHAPES[activeShape].eyebrow}
                 </p>
                 <div className="font-display mt-3 text-5xl leading-[0.88] font-bold uppercase tracking-[-0.05em] sm:text-6xl">
                   <span
@@ -561,14 +579,13 @@ export default function SinkParticleSection() {
                       color: 'transparent',
                     }}
                   >
-                    SEND
+                    {SHAPES[activeShape].line1}
                   </span>
-                  <span className="block text-white">FILES</span>
-                  <span className="block text-white">DIRECT.</span>
+                  <span className="block text-white">{SHAPES[activeShape].line2}</span>
+                  <span className="block text-white">{SHAPES[activeShape].line3}</span>
                 </div>
-                <p className="mt-4 max-w-xs text-xs leading-6 text-zinc-400">
-                  Encrypted 64 KB chunks stream straight between devices connected to your mobile
-                  hotspot—zero cloud upload.
+                <p className="mt-4 max-w-xs text-xs leading-6 text-zinc-300">
+                  {SHAPES[activeShape].description}
                 </p>
               </div>
 
@@ -579,7 +596,7 @@ export default function SinkParticleSection() {
                   onClick={() => morphControllerRef.current?.next()}
                   className="border border-white bg-white px-4 py-2.5 text-[10px] font-bold uppercase tracking-[0.2em] text-black transition-colors hover:bg-black hover:text-white"
                 >
-                  {isMorphing ? 'MORPHING...' : 'SWITCH VIEW ->'}
+                  {isMorphing ? 'SWITCHING...' : 'NEXT VIEW ->'}
                 </button>
               </div>
             </div>
