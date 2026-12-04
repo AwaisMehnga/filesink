@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import gsap from 'gsap';
 import { QRCodeSVG } from 'qrcode.react';
@@ -23,7 +23,8 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import QrScanner from '../components/QrScanner';
+
+const QrScanner = lazy(() => import('../components/QrScanner'));
 import {
   formatEta,
   formatSize,
@@ -406,14 +407,22 @@ export default function SharePage() {
                   </div>
 
                   {isScanningQr && (
-                    <QrScanner
-                      onDetected={(code) => {
-                        setIsScanningQr(false);
-                        setJoinInput(formatRoomCode(code));
-                        link.joinRoom(code);
-                      }}
-                      onClose={() => setIsScanningQr(false)}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="mt-5 w-full max-w-sm border-2 border-black bg-black p-6 text-center text-xs text-zinc-300">
+                          Loading camera scanner...
+                        </div>
+                      }
+                    >
+                      <QrScanner
+                        onDetected={(code) => {
+                          setIsScanningQr(false);
+                          setJoinInput(formatRoomCode(code));
+                          link.joinRoom(code);
+                        }}
+                        onClose={() => setIsScanningQr(false)}
+                      />
+                    </Suspense>
                   )}
                 </form>
               )}

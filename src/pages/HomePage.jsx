@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowRight, ArrowUpRight, Heart, RefreshCw } from 'lucide-react';
-import SinkParticleSection from '../components/SinkParticleSection';
+
+const SinkParticleSection = lazy(() => import('../components/SinkParticleSection'));
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -721,7 +722,9 @@ export default function HomePage() {
       </section>
 
       {/* SECTION 4: INTERACTIVE PARTICLE SINK FIELD */}
-      <SinkParticleSection />
+      <Suspense fallback={<div className="h-[520px] border-b border-black bg-[#0a0a0a]" />}>
+        <SinkParticleSection />
+      </Suspense>
 
       {/* SECTION 5: SCRUBBED CLIP-PATH + PARALLAX IMAGE TRIO */}
       <section
